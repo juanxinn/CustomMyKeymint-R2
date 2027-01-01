@@ -78,7 +78,7 @@
     <string name="keybox_feed_incomplete">Incomplete certificate chain</string>
     <string name="keybox_feed_install">Install</string>
     <string name="keybox_feed_not_downloadable">No direct link from this source; open its site in a browser</string>
-    <string name="keybox_feed_search">Search name, brand, SHA-256 or status</string>
+    <string name="keybox_feed_search">Search name, brand, SHA-256, status or plan</string>
     <string name="keybox_feed_all">All</string>
     <string name="keybox_feed_filter_status">Status</string>
     <string name="keybox_feed_filter_kind">Type</string>
@@ -91,6 +91,7 @@
     <string name="keybox_feed_kind_hardware">Hardware</string>
     <string name="keybox_feed_clear_filters">Clear filters</string>
     <string name="keybox_feed_matched">%s of %s shown</string>
+    <string name="keybox_feed_plan">Plan %s</string>
     <string name="keybox_feed_filter_security">Security</string>
     <string name="keybox_feed_green_three">Three green</string>
     <string name="keybox_feed_green_counts">Green %s · red %s</string>

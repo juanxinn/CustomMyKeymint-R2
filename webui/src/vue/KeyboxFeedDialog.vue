@@ -43,6 +43,22 @@ let generation = 0
 
 const title = computed(() => i18n.t('keybox_feed_title'))
 
+const SOURCE_PLANS: Record<string, string> = {
+  'evoker.qzz.io': '1',
+  'hq1026.top': '2',
+  'keybox.kowx712.cc': '3',
+}
+
+function sourceLabel(source: string): string {
+  const plan = SOURCE_PLANS[source]
+  return plan ? i18n.t('keybox_feed_plan', plan) : source
+}
+
+function sourceOrder(source: string): number {
+  const plan = SOURCE_PLANS[source]
+  return plan ? Number.parseInt(plan, 10) : 99
+}
+
 function daysLeft(channel: KeyboxFeedChannel): number | null {
   if (channel.expires_at === null) return null
   return Math.ceil((channel.expires_at - Date.now()) / 86_400_000)
@@ -124,7 +140,7 @@ const brands = computed<string[]>(() => {
 const sources = computed<string[]>(() => {
   const values = new Set<string>()
   for (const channel of feed.value?.channels ?? []) values.add(channel.source)
-  return [...values].sort((left, right) => left.localeCompare(right))
+  return [...values].sort((left, right) => sourceOrder(left) - sourceOrder(right))
 })
 
 const hasActiveFilters = computed(() => Boolean(
@@ -156,7 +172,7 @@ const channels = computed<KeyboxFeedChannel[]>(() => {
     if (keyword) {
       const haystack = [
         channel.name, channel.brand, channel.sha256, channel.source,
-        channel.status, channel.serial, channel.security_level,
+        sourceLabel(channel.source), channel.status, channel.serial, channel.security_level,
       ]
       if (!haystack.some(value => value.toLowerCase().includes(keyword))) return false
     }
@@ -325,7 +341,7 @@ watch(() => props.modelValue, open => {
             <button type="button" class="keybox-feed-chip" :class="{ active: sourceFilter === '' }"
               @click="sourceFilter = ''">{{ i18n.t('keybox_feed_all') }}</button>
             <button v-for="source in sources" :key="source" type="button" class="keybox-feed-chip"
-              :class="{ active: sourceFilter === source }" @click="sourceFilter = source">{{ source }}</button>
+              :class="{ active: sourceFilter === source }" @click="sourceFilter = source">{{ sourceLabel(source) }}</button>
           </div>
         </div>
         <div v-if="brands.length > 1" class="keybox-feed-filter-row">
@@ -382,7 +398,7 @@ watch(() => props.modelValue, open => {
                 {{ channel.rkp ? 'RKP' : i18n.t('keybox_feed_kind_hardware') }}
                 <template v-if="securityText(channel)"> · {{ securityText(channel) }}</template>
                 <template v-if="channel.serial"> · {{ channel.serial }}</template>
-                · {{ channel.source }} · {{ channel.status }}
+                · {{ sourceLabel(channel.source) }} · {{ channel.status }}
               </span>
               <span class="keybox-feed-expiry" :data-tone="expiryTone(channel)">
                 {{ expiryText(channel) }}
@@ -391,8 +407,8 @@ watch(() => props.modelValue, open => {
                 {{ i18n.t('keybox_feed_incomplete') }}
               </span>
             </div>
-            <MiuixButton v-if="channel.downloadable" type="primary" :disabled="busyId !== null || isDev()"
-              @click="install(channel)">
+            <MiuixButton v-if="channel.downloadable" class="keybox-feed-install" type="primary"
+              :disabled="busyId !== null || isDev()" @click="install(channel)">
               <MiuixProgressIndicator v-if="busyId === channel.id" type="circular" :size="18" />
               {{ i18n.t('keybox_feed_install') }}
             </MiuixButton>
@@ -488,15 +504,30 @@ watch(() => props.modelValue, open => {
   color: inherit;
   font: inherit;
 }
-.keybox-feed-row { display: flex; align-items: center; gap: 12px; padding: 16px; }
-.keybox-feed-row-main { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.keybox-feed-row { display: flex; align-items: flex-start; gap: 12px; padding: 16px; }
+.keybox-feed-row > .keybox-feed-note { flex: none; }
+.keybox-feed-row-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
 .keybox-feed-row-main strong { overflow-wrap: anywhere; }
-.keybox-feed-row-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.keybox-feed-row-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  max-width: 100%;
+}
 .keybox-feed-brand {
   display: inline-flex;
   align-items: center;
   min-height: 22px;
   padding: 2px 9px;
+  border: 1px solid var(--m-color-outline-variant);
   border-radius: 999px;
   background: rgba(96, 125, 139, 0.16);
   color: var(--m-color-on-surface-variant-summary);
@@ -504,6 +535,7 @@ watch(() => props.modelValue, open => {
   font-weight: 600;
   white-space: nowrap;
 }
+.keybox-feed-install { flex: none; margin-top: 2px; }
 .keybox-feed-rating {
   display: inline-flex;
   align-items: center;
@@ -519,8 +551,10 @@ watch(() => props.modelValue, open => {
 .keybox-feed-rating[data-tone='three'] { background: rgba(46, 125, 50, 0.14); color: #2e7d32; }
 .keybox-feed-rating[data-tone='partial'] { background: rgba(178, 106, 0, 0.16); color: #b26a00; }
 .keybox-feed-sub {
+  display: block;
   color: var(--m-color-on-surface-variant-summary);
   font-size: 12.5px;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 .keybox-feed-expiry { font-size: 12.5px; color: var(--m-color-on-surface-variant-summary); }

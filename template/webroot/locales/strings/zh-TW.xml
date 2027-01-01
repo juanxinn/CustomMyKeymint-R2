@@ -78,7 +78,7 @@
     <string name="keybox_feed_incomplete">憑證鏈不完整</string>
     <string name="keybox_feed_install">安裝</string>
     <string name="keybox_feed_not_downloadable">該來源不提供直鏈，請在瀏覽器開啟站點取得</string>
-    <string name="keybox_feed_search">搜尋名稱、品牌、SHA-256 或狀態</string>
+    <string name="keybox_feed_search">搜尋名稱、品牌、SHA-256、狀態或方案</string>
     <string name="keybox_feed_all">全部</string>
     <string name="keybox_feed_filter_status">狀態</string>
     <string name="keybox_feed_filter_kind">類型</string>
@@ -91,6 +91,7 @@
     <string name="keybox_feed_kind_hardware">Hardware</string>
     <string name="keybox_feed_clear_filters">清除篩選</string>
     <string name="keybox_feed_matched">顯示 %s / %s 筆</string>
+    <string name="keybox_feed_plan">方案%s</string>
     <string name="keybox_feed_filter_security">安全等級</string>
     <string name="keybox_feed_green_three">三綠</string>
     <string name="keybox_feed_green_counts">綠 %s · 紅 %s</string>

@@ -78,7 +78,7 @@
     <string name="keybox_feed_incomplete">证书链不完整</string>
     <string name="keybox_feed_install">安装</string>
     <string name="keybox_feed_not_downloadable">该来源不提供直链，请在浏览器打开站点获取</string>
-    <string name="keybox_feed_search">搜索名称、品牌、SHA-256 或状态</string>
+    <string name="keybox_feed_search">搜索名称、品牌、SHA-256、状态或方案</string>
     <string name="keybox_feed_all">全部</string>
     <string name="keybox_feed_filter_status">状态</string>
     <string name="keybox_feed_filter_kind">类型</string>
@@ -91,6 +91,7 @@
     <string name="keybox_feed_kind_hardware">Hardware</string>
     <string name="keybox_feed_clear_filters">清除筛选</string>
     <string name="keybox_feed_matched">显示 %s / %s 条</string>
+    <string name="keybox_feed_plan">方案%s</string>
     <string name="keybox_feed_filter_security">安全等级</string>
     <string name="keybox_feed_green_three">三绿</string>
     <string name="keybox_feed_green_counts">绿 %s · 红 %s</string>
