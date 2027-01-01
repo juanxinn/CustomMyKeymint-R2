@@ -302,10 +302,7 @@ fn parse_iso_expiry(raw: &str) -> (String, String, Option<i64>) {
     let Some((hour, minute, second)) = parse_clock(clock) else {
         return (String::new(), String::new(), None);
     };
-    let seconds = days_from_civil(year, month, day) * 86_400
-        + hour * 3_600
-        + minute * 60
-        + second
+    let seconds = days_from_civil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second
         - offset_seconds;
     (format!("{date} {hour:02}:{minute:02}"), date, Some(seconds * 1_000))
 }
@@ -647,27 +644,15 @@ mod tests {
     fn iso_expiry_parses_offsets_fractions_and_zulu_suffix() {
         assert_eq!(
             parse_iso_expiry("2026-12-11T02:05:00+00:00"),
-            (
-                "2026-12-11 02:05".to_string(),
-                "2026-12-11".to_string(),
-                Some(1_796_954_700_000)
-            )
+            ("2026-12-11 02:05".to_string(), "2026-12-11".to_string(), Some(1_796_954_700_000))
         );
         assert_eq!(
             parse_iso_expiry("2026-12-11T10:05:00+08:00"),
-            (
-                "2026-12-11 10:05".to_string(),
-                "2026-12-11".to_string(),
-                Some(1_796_954_700_000)
-            )
+            ("2026-12-11 10:05".to_string(), "2026-12-11".to_string(), Some(1_796_954_700_000))
         );
         assert_eq!(
             parse_iso_expiry("2026-12-31T03:50:03.140321+00:00"),
-            (
-                "2026-12-31 03:50".to_string(),
-                "2026-12-31".to_string(),
-                Some(1_798_689_003_000)
-            )
+            ("2026-12-31 03:50".to_string(), "2026-12-31".to_string(), Some(1_798_689_003_000))
         );
         let (expires, date, at) = parse_iso_expiry("2027-01-13T15:15:39Z");
         assert_eq!(expires, "2027-01-13 15:15");
@@ -678,10 +663,7 @@ mod tests {
             ("2026-12-11".to_string(), "2026-12-11".to_string(), None)
         );
         assert_eq!(parse_iso_expiry("not a date"), (String::new(), String::new(), None));
-        assert_eq!(
-            parse_iso_expiry("2026-02-30T12:00:00Z"),
-            (String::new(), String::new(), None)
-        );
+        assert_eq!(parse_iso_expiry("2026-02-30T12:00:00Z"), (String::new(), String::new(), None));
         assert_eq!(parse_iso_expiry("2024-02-29T12:00:00Z").1, "2024-02-29");
     }
 
@@ -789,10 +771,8 @@ mod tests {
         assert!(channel.sha256.is_none());
         assert_eq!(channel.view.expires, "2027-01-13 15:15");
         assert!(build_kowx_channel(serde_json::from_str(r#"{"id":0}"#).unwrap()).is_none());
-        assert!(
-            build_kowx_channel(serde_json::from_str(r#"{"id":7,"display":false}"#).unwrap())
-                .is_none()
-        );
+        assert!(build_kowx_channel(serde_json::from_str(r#"{"id":7,"display":false}"#).unwrap())
+            .is_none());
     }
 
     #[test]
