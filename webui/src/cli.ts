@@ -18,8 +18,8 @@ const MAX_PIF_IMPORT_BYTES = 64 * 1024
 const MAX_PIF_STATE_BYTES = 2 * 1024
 const MAX_DIAGNOSTICS_JSON_BYTES = 8 * 1024
 const MAX_KEYBOX_INSPECTOR_JSON_BYTES = 32 * 1024
-const MAX_KEYBOX_FEED_JSON_BYTES = 64 * 1024
-const MAX_KEYBOX_FEED_CHANNELS = 64
+const MAX_KEYBOX_FEED_JSON_BYTES = 512 * 1024
+const MAX_KEYBOX_FEED_CHANNELS = 1024
 const MAX_RKP_ISSUED_JSON_BYTES = 512 * 1024
 const MAX_APP_PATCH_LEVELS_JSON_BYTES = 64 * 1024
 const MAX_PIF_DEVICES = 64
@@ -111,14 +111,16 @@ export interface KeyboxFeedChannel {
   name: string
   brand: string
   serial: string
-  /** Wall-clock text exactly as the feed publishes it (`YYYY-MM-DD HH:MM`). */
+  /** Wall-clock text (`YYYY-MM-DD HH:MM`, UTC) derived from the catalogue. */
   expires: string
-  /** Calendar date part, empty when the feed text is unusable. */
+  /** Calendar date part, empty when the catalogue text is unusable. */
   expires_date: string
-  /** Milliseconds since the Unix epoch, or null when the feed text is unusable. */
+  /** Milliseconds since the Unix epoch, or null when the catalogue text is unusable. */
   expires_at: number | null
   status: string
   incomplete: boolean
+  /** False for catalogue entries whose source has no direct download link. */
+  downloadable: boolean
 }
 
 export interface KeyboxFeed {
@@ -493,7 +495,7 @@ function parseKeyboxFeedChannel(value: unknown): KeyboxFeedChannel {
   if (!isRecord(value)
       || !hasOnlyKeys(value, [
         'id', 'name', 'brand', 'serial', 'expires', 'expires_date', 'expires_at',
-        'status', 'incomplete',
+        'status', 'incomplete', 'downloadable',
       ])
       || typeof value.id !== 'number' || !Number.isSafeInteger(value.id) || value.id <= 0
       || !isFeedText(value.name, 64)
@@ -506,7 +508,8 @@ function parseKeyboxFeedChannel(value: unknown): KeyboxFeedChannel {
           || !Number.isSafeInteger(value.expires_at)
           || value.expires_at < 0))
       || !isFeedText(value.status, 32)
-      || typeof value.incomplete !== 'boolean') {
+      || typeof value.incomplete !== 'boolean'
+      || typeof value.downloadable !== 'boolean') {
     throw new Error('OMK returned an invalid Keybox feed channel')
   }
   return {
@@ -519,6 +522,7 @@ function parseKeyboxFeedChannel(value: unknown): KeyboxFeedChannel {
     expires_at: value.expires_at,
     status: value.status,
     incomplete: value.incomplete,
+    downloadable: value.downloadable,
   }
 }
 

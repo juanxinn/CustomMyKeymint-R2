@@ -77,6 +77,7 @@
     <string name="keybox_feed_expires_in">%s - 剩 %s 天</string>
     <string name="keybox_feed_incomplete">憑證鏈不完整</string>
     <string name="keybox_feed_install">安裝</string>
+    <string name="keybox_feed_not_downloadable">該來源不提供直鏈，請在瀏覽器開啟站點取得</string>
     <string name="keybox_feed_empty">金鑰來源沒有發布任何通道。</string>
     <string name="keybox_feed_filtered_all">%s 個通道全部被目前篩選條件隱藏。</string>
     <string name="keybox_feed_filtered_some">另有 %s 個通道被目前篩選條件隱藏。</string>

@@ -77,6 +77,7 @@
     <string name="keybox_feed_expires_in">%s - %s day(s) left</string>
     <string name="keybox_feed_incomplete">Incomplete certificate chain</string>
     <string name="keybox_feed_install">Install</string>
+    <string name="keybox_feed_not_downloadable">No direct link from this source; open its site in a browser</string>
     <string name="keybox_feed_empty">The feed published no channels.</string>
     <string name="keybox_feed_filtered_all">All %s channel(s) are hidden by the current filter.</string>
     <string name="keybox_feed_filtered_some">%s channel(s) hidden by the current filter.</string>

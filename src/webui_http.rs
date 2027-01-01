@@ -34,21 +34,6 @@ pub(crate) fn download_https_utf8<F>(
 where
     F: Fn(&Uri) -> bool,
 {
-    download_https_utf8_with_headers(requested_uri, policy, is_allowed, &[])
-}
-
-/// Same contract as [`download_https_utf8`], plus request headers a service
-/// requires for authentication. The header set is fixed by the caller, never
-/// derived from a response.
-pub(crate) fn download_https_utf8_with_headers<F>(
-    requested_uri: Uri,
-    policy: &DownloadPolicy,
-    is_allowed: F,
-    extra_headers: &[(&str, &str)],
-) -> Result<String>
-where
-    F: Fn(&Uri) -> bool,
-{
     if !is_allowed(&requested_uri) {
         bail!("{} URL is not allowed", policy.resource);
     }
@@ -60,7 +45,7 @@ where
             .timeout
             .checked_sub(started.elapsed())
             .ok_or_else(|| anyhow!("{} request timed out", policy.resource))?;
-        let mut request = webui_agent()
+        let request = webui_agent()
             .get(current_uri.clone())
             .config()
             .timeout_connect(Some(policy.connect_timeout))
@@ -68,9 +53,6 @@ where
             .build()
             .header("User-Agent", concat!("CustomMyKeymint/", env!("CARGO_PKG_VERSION")))
             .header("Accept-Encoding", "identity");
-        for (name, value) in extra_headers {
-            request = request.header(*name, *value);
-        }
         let mut response = request
             .call()
             .with_context(|| format!("failed to download the {}", policy.resource))?;

@@ -172,16 +172,19 @@ system picker cannot be opened, the WebUI falls back to its shared-storage
 browser. It does not change `[crypto]`, device identity, or unrelated
 configuration settings.
 
-**Fetch Keybox** lists the third-party feed's channels over HTTPS. You can
-install a channel manually, or enable automatic updates in the same panel.
-Automatic updates are opt-in. The background checker runs at most every six
-hours and only tries an update when the active Keybox is invalid or its earliest
-certificate expires within 30 days. It skips stale feeds, incomplete or expired
-channels, and candidates without at least 30 days of remaining validity. The
-downloaded file must match the feed's sha256 and pass Keybox validation before
-it replaces the active file. Automatic update state is stored in
-`/data/misc/keystore/omk/data/auto_keybox.json`. The feed is operated by a third
-party, not OMK.
+**Fetch Keybox** lists channels from two third-party catalogues over HTTPS:
+evoker.qzz.io publishes a JSON index whose entries link directly to a Keybox
+file, while keybox.kowx712.cc only lists its entries (its file endpoint needs a
+browser challenge, so those rows are shown without an install button). You can
+install a downloadable channel manually, or enable automatic updates in the
+same panel. Automatic updates are opt-in. The background checker runs at most
+every six hours and only tries an update when the active Keybox is invalid or
+its earliest certificate expires within 30 days. It skips incomplete, revoked or
+expired channels, and candidates without at least 30 days of remaining validity.
+The downloaded file must match the catalogue's published sha256 and pass Keybox
+validation before it replaces the active file. Automatic update state is stored
+in `/data/misc/keystore/omk/data/auto_keybox.json`. Both catalogues are operated
+by third parties, not OMK.
 
 The Home page checks every certificate serial number in the active Keybox
 against Google's attestation status list. The validated local cache is used for

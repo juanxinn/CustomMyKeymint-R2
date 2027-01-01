@@ -163,12 +163,15 @@ a downward drag, or Android Back dismisses a sheet without leaving Tools. A row
 shows a progress indicator while its action runs, and a sheet row is disabled
 only when all of its actions are busy.
 
-The **Fetch Keybox** panel keeps manual channel selection and can enable
-background automatic updates. When enabled, OMK checks no more often than every
-six hours and only updates an invalid Keybox or one whose earliest certificate
-expires within 30 days. It uses a fresh feed and skips incomplete or expired
-channels. The feed digest and downloaded certificate dates are validated before
-the file is replaced. The opt-in state is stored at
+The **Fetch Keybox** panel lists channels from two third-party catalogues:
+evoker.qzz.io links each entry to a downloadable file, while keybox.kowx712.cc
+only lists entries whose download endpoint needs a browser. It keeps manual
+channel selection and can enable background automatic updates. When enabled,
+OMK checks no more often than every six hours and only updates an invalid Keybox
+or one whose earliest certificate expires within 30 days. It uses a fresh
+evoker.qzz.io catalogue and skips incomplete, revoked or expired channels. The
+published digest and downloaded certificate dates are validated before the file
+is replaced. The opt-in state is stored at
 `/data/misc/keystore/omk/data/auto_keybox.json`.
 
 The main package picker shows user applications in separate **Selected package

@@ -120,7 +120,7 @@ async function setAutoUpdate(enabled: boolean): Promise<void> {
 }
 
 async function install(channel: KeyboxFeedChannel): Promise<void> {
-  if (busyId.value !== null || isDev()) return
+  if (busyId.value !== null || isDev() || !channel.downloadable) return
   busyId.value = channel.id
   try {
     await afterPaint()
@@ -216,11 +216,12 @@ watch(() => props.modelValue, open => {
                 {{ i18n.t('keybox_feed_incomplete') }}
               </span>
             </div>
-            <MiuixButton type="primary" :disabled="busyId !== null || isDev()"
+            <MiuixButton v-if="channel.downloadable" type="primary" :disabled="busyId !== null || isDev()"
               @click="install(channel)">
               <MiuixProgressIndicator v-if="busyId === channel.id" type="circular" :size="18" />
               {{ i18n.t('keybox_feed_install') }}
             </MiuixButton>
+            <span v-else class="keybox-feed-note">{{ i18n.t('keybox_feed_not_downloadable') }}</span>
           </div>
         </MiuixCard>
 
