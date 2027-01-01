@@ -91,6 +91,10 @@
     <string name="keybox_feed_kind_hardware">Hardware</string>
     <string name="keybox_feed_clear_filters">Clear filters</string>
     <string name="keybox_feed_matched">%s of %s shown</string>
+    <string name="keybox_feed_filter_security">Security</string>
+    <string name="keybox_feed_green_three">Three green</string>
+    <string name="keybox_feed_green_counts">Green %s · red %s</string>
+    <string name="keybox_feed_green_unrated">Unrated</string>
     <string name="keybox_feed_empty">The feed published no channels.</string>
     <string name="keybox_feed_filtered_all">All %s channel(s) are hidden by the current filter.</string>
     <string name="keybox_feed_filtered_some">%s channel(s) hidden by the current filter.</string>

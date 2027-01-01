@@ -1,17 +1,19 @@
 //! Online Keybox catalogues.
 //!
-//! Two community catalogues are queried over HTTPS through the shared hardened
-//! downloader (`webui_http`): evoker.qzz.io publishes a JSON index with per-file
-//! direct links, so its entries can be downloaded and installed in one tap;
-//! keybox.kowx712.cc only exposes its list without authentication and guards
-//! its file endpoint behind a browser challenge, so its entries are listed
-//! without an in-app download link. Every fetched Keybox is installed through
-//! [`keybox::install_keybox_xml`], which revalidates the XML, and the evoker
-//! file digest is checked against the published sha256 first. Catalogue state
-//! is not consulted during KeyMint request processing.
+//! Three community catalogues are queried over HTTPS through the shared
+//! hardened downloader (`webui_http`): evoker.qzz.io publishes a JSON index
+//! with grading counts and per-file direct links; hq1026.top publishes the
+//! channel list used by the TenS26 helper, including per-key security levels,
+//! plus direct links behind a public read token; keybox.kowx712.cc only
+//! exposes its list without authentication and guards its file endpoint behind
+//! a browser challenge, so its entries are listed without an in-app download
+//! link. Every fetched Keybox is installed through
+//! [`keybox::install_keybox_xml`], which revalidates the XML, and each file
+//! digest is checked against the published sha256 first. Catalogue state is
+//! not consulted during KeyMint request processing.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -31,11 +33,22 @@ const EVOKER_INDEX_URL: &str = "https://evoker.qzz.io/keys.json";
 /// keybox.kowx712.cc: list only; its file endpoint needs a browser challenge.
 const KOWX_HOST: &str = "keybox.kowx712.cc";
 const KOWX_INDEX_URL: &str = "https://keybox.kowx712.cc/api/keyboxes";
+/// hq1026.top: TenS26 channel list plus per-file direct links. The public read
+/// token authorizes listing and downloading only.
+const HQ1026_HOST: &str = "hq1026.top";
+const HQ1026_FALLBACK_HOST: &str = "ts32-fallback.pages.dev";
+const HQ1026_PREFIX: &str = "/cobalt/v1";
+const HQ1026_TOKEN_HEADER: &str = "X-TS32-Token";
+const HQ1026_TOKEN: &str = "21ae6e8330fc0d28825fda54625b0f8e";
+const HQ1026_STATUS_ROUTE: &str = "keyboxes-status";
+const HQ1026_LIST_ROUTE: &str = "keyboxes";
 
-/// evoker channel ids live in this range so they can never collide with the
-/// small numeric ids keybox.kowx712.cc assigns to its own entries.
+/// Channel ids are offset per catalogue so they can never collide with each
+/// other or with the small numeric ids a catalogue assigns to its entries.
+const KOWX_ID_BASE: i64 = 1 << 28;
 const EVOKER_ID_BASE: i64 = 1 << 30;
 const EVOKER_ID_SPACE: u32 = 1 << 28;
+const HQ1026_ID_BASE: i64 = 1 << 31;
 
 const MAX_INDEX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_FEED_CHANNELS: usize = 1024;
@@ -77,6 +90,11 @@ struct FeedChannelView {
     rkp: bool,
     /// Lower-case SHA-256 the downloadable file must match; empty for list-only entries.
     sha256: String,
+    /// Declared key security level: `tee`, `strongbox`, or empty when unknown.
+    security_level: String,
+    /// Green/red grading counts from the catalogue, or `null` when it publishes none.
+    green: Option<i64>,
+    red: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -129,6 +147,12 @@ struct EvokerEntry {
     key_match: Option<bool>,
     #[serde(default)]
     root: Option<EvokerRoot>,
+    #[serde(default)]
+    serials: Option<Vec<String>>,
+    #[serde(default)]
+    green: Option<i64>,
+    #[serde(default)]
+    red: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -157,6 +181,53 @@ struct KowxEntry {
     is_rkp: Option<bool>,
 }
 
+/// hq1026.top status response used by the TenS26 helper.
+#[derive(Debug, Deserialize)]
+struct Hq1026Status {
+    status: i64,
+    #[serde(default)]
+    updated: String,
+    #[serde(default)]
+    channels: Vec<Hq1026Channel>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Hq1026Channel {
+    #[serde(default)]
+    id: i64,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    brand: String,
+    #[serde(default)]
+    serial: String,
+    #[serde(default)]
+    expires: String,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    keys: Vec<Hq1026Key>,
+    #[serde(default)]
+    rkp_issuance: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Hq1026Key {
+    #[serde(default)]
+    security_level: String,
+    #[serde(default)]
+    chain_valid: Option<bool>,
+}
+
+/// One `{id}|{name}|{url}|{sha256}|{flag}` row of the hq1026 list response.
+#[derive(Debug)]
+struct Hq1026Row {
+    id: i64,
+    name: String,
+    url: String,
+    sha256: String,
+}
+
 /// One catalogue entry with the fields the downloader and automatic update
 /// selector need; the WebUI only ever sees `view`.
 #[derive(Debug)]
@@ -164,6 +235,9 @@ struct Channel {
     view: FeedChannelView,
     download_url: Option<Uri>,
     sha256: Option<String>,
+    /// Certificate serials carried by the entry, used to cross-reference
+    /// security levels published by another catalogue.
+    serials: Vec<String>,
 }
 
 fn auto_update_enabled(generation: u64) -> bool {
@@ -214,6 +288,19 @@ fn is_evoker_file_uri(uri: &Uri) -> bool {
 fn is_kowx_uri(uri: &Uri) -> bool {
     uri.scheme_str() == Some("https")
         && uri.host().is_some_and(|host| host.eq_ignore_ascii_case(KOWX_HOST))
+}
+
+fn is_hq1026_uri(uri: &Uri) -> bool {
+    if uri.scheme_str() != Some("https") {
+        return false;
+    }
+    uri.host().is_some_and(|host| {
+        host.eq_ignore_ascii_case(HQ1026_HOST) || host.eq_ignore_ascii_case(HQ1026_FALLBACK_HOST)
+    })
+}
+
+fn is_hq1026_file_uri(uri: &Uri) -> bool {
+    is_hq1026_uri(uri) && uri.path().starts_with("/cobalt/files/")
 }
 
 fn clean_text(value: &str, max_chars: usize) -> String {
@@ -271,7 +358,10 @@ fn parse_clock(value: &str) -> Option<(i64, i64, i64)> {
     let mut fields = value.split(':');
     let hour = fields.next()?.parse::<i64>().ok()?;
     let minute = fields.next()?.parse::<i64>().ok()?;
-    let second = fields.next()?.split('.').next()?.parse::<i64>().ok()?;
+    let second = match fields.next() {
+        Some(field) => field.split('.').next()?.parse::<i64>().ok()?,
+        None => 0,
+    };
     if fields.next().is_some()
         || !(0..=23).contains(&hour)
         || !(0..=59).contains(&minute)
@@ -282,13 +372,16 @@ fn parse_clock(value: &str) -> Option<(i64, i64, i64)> {
     Some((hour, minute, second))
 }
 
-/// Parse an ISO-8601 timestamp (`2027-01-12T10:57:58+00:00`) into the
+/// Parse an ISO-8601 or `YYYY-MM-DD HH:MM` timestamp into the
 /// `(expires, expires_date, expires_at)` triple the WebUI consumes. A
 /// fractional second or a `Z` suffix is accepted. Unusable text yields empty
 /// strings and `None`.
 fn parse_iso_expiry(raw: &str) -> (String, String, Option<i64>) {
     let trimmed = raw.trim();
-    let (date_part, time_part) = trimmed.split_once('T').unwrap_or((trimmed, ""));
+    let (date_part, time_part) = trimmed
+        .split_once('T')
+        .or_else(|| trimmed.split_once(' '))
+        .unwrap_or((trimmed, ""));
     let mut parts = date_part.split('-');
     let (Some(year), Some(month), Some(day)) = (parts.next(), parts.next(), parts.next()) else {
         return (String::new(), String::new(), None);
@@ -377,6 +470,7 @@ fn build_evoker_channel(index: usize, entry: EvokerEntry) -> Option<Channel> {
         .is_some_and(|kind| kind.eq_ignore_ascii_case("rkp"));
     let (expires, expires_date, expires_at) =
         parse_iso_expiry(entry.expires_at.as_deref().unwrap_or(""));
+    let serials = entry.serials.unwrap_or_default();
     Some(Channel {
         view: FeedChannelView {
             id,
@@ -392,9 +486,13 @@ fn build_evoker_channel(index: usize, entry: EvokerEntry) -> Option<Channel> {
             source: EVOKER_HOST.to_string(),
             rkp,
             sha256: sha256.clone(),
+            security_level: String::new(),
+            green: entry.green,
+            red: entry.red,
         },
         download_url: Some(url),
         sha256: Some(sha256),
+        serials,
     })
 }
 
@@ -413,7 +511,7 @@ fn build_kowx_channel(entry: KowxEntry) -> Option<Channel> {
         parse_iso_expiry(entry.nearest_expiry.as_deref().unwrap_or(""));
     Some(Channel {
         view: FeedChannelView {
-            id: entry.id,
+            id: KOWX_ID_BASE + entry.id,
             name: format!("TAKR {}", entry.id),
             brand: String::new(),
             serial: String::new(),
@@ -426,9 +524,13 @@ fn build_kowx_channel(entry: KowxEntry) -> Option<Channel> {
             source: KOWX_HOST.to_string(),
             rkp: entry.is_rkp.unwrap_or(false),
             sha256: String::new(),
+            security_level: String::new(),
+            green: None,
+            red: None,
         },
         download_url: None,
         sha256: None,
+        serials: Vec::new(),
     })
 }
 
@@ -488,6 +590,229 @@ fn load_kowx() -> Result<Vec<Channel>> {
     Ok(channels)
 }
 
+/// A channel is `tee` or `strongbox` only when every key agrees; unknown or
+/// mixed levels stay empty so the filter never guesses.
+fn hq1026_security_level(keys: &[Hq1026Key]) -> String {
+    let mut level = String::new();
+    for key in keys {
+        let normalized = key.security_level.trim().to_ascii_lowercase();
+        if normalized != "tee" && normalized != "strongbox" {
+            return String::new();
+        }
+        if level.is_empty() {
+            level = normalized;
+        } else if level != normalized {
+            return String::new();
+        }
+    }
+    level
+}
+
+fn build_hq1026_channel(channel: Hq1026Channel) -> Option<Channel> {
+    let id = HQ1026_ID_BASE.checked_add(channel.id)?;
+    if channel.id <= 0 {
+        return None;
+    }
+    let name = clean_text(&channel.name, 64);
+    let name = if name.is_empty() {
+        format!("keybox-{}", channel.id)
+    } else {
+        name
+    };
+    let brand = clean_text(&channel.brand, 64);
+    let serial = clean_text(&channel.serial, 128);
+    let raw_status = channel.status.trim().to_ascii_lowercase();
+    let status = match raw_status.as_str() {
+        "ok" | "valid" | "strong" => "valid",
+        "revoked" => "revoked",
+        "expired" => "expired",
+        _ => "unknown",
+    };
+    let incomplete = raw_status == "incomplete"
+        || channel.keys.iter().any(|key| key.chain_valid == Some(false));
+    let (expires, expires_date, expires_at) = parse_iso_expiry(&channel.expires);
+    let security_level = hq1026_security_level(&channel.keys);
+    let rkp = channel.rkp_issuance.is_some();
+    let serials = if serial.is_empty() {
+        Vec::new()
+    } else {
+        vec![serial.clone()]
+    };
+    Some(Channel {
+        view: FeedChannelView {
+            id,
+            name,
+            brand,
+            serial,
+            expires,
+            expires_date,
+            expires_at,
+            status: status.to_string(),
+            incomplete,
+            downloadable: true,
+            source: HQ1026_HOST.to_string(),
+            rkp,
+            sha256: String::new(),
+            security_level,
+            green: None,
+            red: None,
+        },
+        download_url: None,
+        sha256: None,
+        serials,
+    })
+}
+
+fn fetch_hq1026(
+    route: &str,
+    resource: &'static str,
+    max_bytes: usize,
+    max_size_label: &'static str,
+    timeout: Duration,
+) -> Result<String> {
+    let mut last_error = None;
+    for host in [HQ1026_HOST, HQ1026_FALLBACK_HOST] {
+        let requested: Uri = match format!("https://{host}{HQ1026_PREFIX}/{route}").parse() {
+            Ok(uri) => uri,
+            Err(error) => {
+                last_error = Some(anyhow::anyhow!("invalid hq1026 URL: {error}"));
+                continue;
+            }
+        };
+        match webui_http::download_https_utf8_with_headers(
+            requested,
+            &policy(resource, max_bytes, max_size_label, timeout),
+            is_hq1026_uri,
+            &[(HQ1026_TOKEN_HEADER, HQ1026_TOKEN)],
+        ) {
+            Ok(body) => return Ok(body),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| anyhow::anyhow!("no hq1026 host is configured")))
+}
+
+fn load_hq1026() -> Result<(Vec<Channel>, String)> {
+    let body = fetch_hq1026(
+        HQ1026_STATUS_ROUTE,
+        "Keybox catalogue",
+        MAX_INDEX_BYTES,
+        "2 MiB",
+        INDEX_TIMEOUT,
+    )?;
+    let status: Hq1026Status =
+        serde_json::from_str(&body).context("hq1026 Keybox status is not valid JSON")?;
+    if status.status != 0 {
+        bail!("hq1026 Keybox status returned {}", status.status);
+    }
+    if status.channels.len() > MAX_FEED_CHANNELS {
+        bail!("Keybox catalogue lists too many channels");
+    }
+    let mut seen = BTreeSet::new();
+    let mut channels = Vec::with_capacity(status.channels.len());
+    for channel in status.channels {
+        if let Some(channel) = build_hq1026_channel(channel) {
+            if seen.insert(channel.view.id) {
+                channels.push(channel);
+            }
+        }
+    }
+    Ok((channels, clean_text(&status.updated, 64)))
+}
+
+/// Split the hq1026 list response into its `key=value` header and rows.
+fn parse_hq1026_list(body: &str) -> Result<Vec<Hq1026Row>> {
+    let mut status = None;
+    let mut rows = Vec::new();
+    let mut ids = BTreeSet::new();
+    let mut in_body = false;
+    for line in body.lines() {
+        if !in_body {
+            if line.trim().is_empty() {
+                in_body = true;
+                continue;
+            }
+            if let Some((key, value)) = line.split_once('=') {
+                if key.trim() == "status" {
+                    status = value.trim().parse::<i64>().ok();
+                }
+            }
+            continue;
+        }
+        let fields: Vec<&str> = line.split('|').collect();
+        if fields.len() < 4 {
+            continue;
+        }
+        let Ok(id) = fields[0].trim().parse::<i64>() else {
+            continue;
+        };
+        if id <= 0 || !ids.insert(id) {
+            bail!("Keybox catalogue contains an invalid or duplicate channel id");
+        }
+        let url = fields[2].trim();
+        let Some(sha256) = normalize_sha256(fields[3]) else {
+            continue;
+        };
+        if url.is_empty() {
+            continue;
+        }
+        if rows.len() >= MAX_FEED_CHANNELS {
+            bail!("Keybox catalogue lists too many entries");
+        }
+        rows.push(Hq1026Row {
+            id,
+            name: fields[1].trim().to_string(),
+            url: url.to_string(),
+            sha256,
+        });
+    }
+    match status {
+        Some(0) => {}
+        Some(code) => bail!("Keybox catalogue returned {code}"),
+        None => bail!("Keybox catalogue has no status line"),
+    }
+    Ok(rows)
+}
+
+fn fetch_hq1026_list(id: i64) -> Result<Vec<Hq1026Row>> {
+    let route = format!("{HQ1026_LIST_ROUTE}?id={id}");
+    let body = fetch_hq1026(&route, "Keybox catalogue", MAX_INDEX_BYTES, "2 MiB", INDEX_TIMEOUT)?;
+    parse_hq1026_list(&body)
+}
+
+fn download_hq1026_file(url: Uri, resource: &'static str) -> Result<String> {
+    webui_http::download_https_utf8_with_headers(
+        url,
+        &policy(resource, keybox::MAX_KEYBOX_XML_BYTES, "64 KiB", FILE_TIMEOUT),
+        is_hq1026_file_uri,
+        &[(HQ1026_TOKEN_HEADER, HQ1026_TOKEN)],
+    )
+}
+
+fn install_hq1026(channel_id: i64) -> Result<String> {
+    if channel_id <= 0 {
+        bail!("Keybox channel id must be positive");
+    }
+    let row = fetch_hq1026_list(channel_id)?
+        .into_iter()
+        .find(|row| row.id == channel_id)
+        .with_context(|| format!("Keybox catalogue has no channel {channel_id}"))?;
+    let url: Uri = row.url.parse().context("Keybox download URL is invalid")?;
+    let contents = download_hq1026_file(url, "Keybox file")?;
+    let digest = sha256_hex(contents.as_bytes());
+    if digest != row.sha256 {
+        bail!("Keybox file digest does not match the published sha256");
+    }
+    keybox::install_keybox_xml(contents.as_bytes())
+        .context("failed to install the fetched Keybox")?;
+    serde_json::to_string(&FeedInstallView {
+        name: clean_text(&row.name, 64),
+        sha256: digest,
+        bytes: contents.len(),
+    })
+    .context("failed to serialize the Keybox install result")
+}
+
 fn download_file(url: Uri, resource: &'static str) -> Result<String> {
     webui_http::download_https_utf8(
         url,
@@ -525,27 +850,75 @@ fn sha256_hex(contents: &[u8]) -> String {
 
 /// WebUI: list the channels the online catalogues advertise.
 pub fn feed_json() -> Result<String> {
-    let evoker = load_evoker();
-    let kowx = load_kowx();
-    let (mut channels, host, updated) = match (evoker, kowx) {
-        (Ok((channels, updated)), Ok(list)) => {
-            let mut combined = channels;
-            combined.extend(list);
-            (combined, EVOKER_HOST, updated)
+    let mut channels = Vec::new();
+    let mut host = None;
+    let mut updated = String::new();
+    let mut errors = Vec::new();
+    match load_evoker() {
+        Ok((list, stamp)) => {
+            channels.extend(list);
+            host = Some(EVOKER_HOST);
+            updated = stamp;
         }
-        (Ok((channels, updated)), Err(_)) => (channels, EVOKER_HOST, updated),
-        (Err(_), Ok(list)) => (list, KOWX_HOST, String::new()),
-        (Err(evoker_error), Err(kowx_error)) => bail!(
-            "Keybox catalogues are unreachable (evoker.qzz.io: {evoker_error:#}; keybox.kowx712.cc: {kowx_error:#})"
-        ),
+        Err(error) => errors.push(format!("evoker.qzz.io: {error:#}")),
+    }
+    match load_kowx() {
+        Ok(list) => {
+            channels.extend(list);
+            if host.is_none() {
+                host = Some(KOWX_HOST);
+            }
+        }
+        Err(error) => errors.push(format!("keybox.kowx712.cc: {error:#}")),
+    }
+    match load_hq1026() {
+        Ok((list, stamp)) => {
+            channels.extend(list);
+            if host.is_none() {
+                host = Some(HQ1026_HOST);
+            }
+            if updated.is_empty() {
+                updated = stamp;
+            }
+        }
+        Err(error) => errors.push(format!("hq1026.top: {error:#}")),
+    }
+    let Some(host) = host else {
+        bail!("Keybox catalogues are unreachable ({})", errors.join("; "));
     };
     if channels.len() > MAX_FEED_CHANNELS {
         bail!("Keybox catalogues list too many channels");
     }
-    // Both sources share the id space by construction, but guard against a
-    // duplicate anyway: the WebUI keys its list on the id.
+    // Every source has its own id range, but guard against a duplicate anyway:
+    // the WebUI keys its list on the id.
     let mut seen = BTreeSet::new();
     channels.retain(|channel| seen.insert(channel.view.id));
+    // hq1026 publishes a per-key security level; entries from the other
+    // catalogues inherit it when they carry the same certificate serial.
+    let levels: BTreeMap<String, String> = {
+        let mut map = BTreeMap::new();
+        for channel in &channels {
+            if !channel.view.security_level.is_empty() && !channel.view.serial.is_empty() {
+                map.insert(
+                    channel.view.serial.to_ascii_lowercase(),
+                    channel.view.security_level.clone(),
+                );
+            }
+        }
+        map
+    };
+    for channel in &mut channels {
+        if channel.view.security_level.is_empty() {
+            let matched = channel
+                .serials
+                .iter()
+                .find_map(|serial| levels.get(&serial.to_ascii_lowercase()))
+                .cloned();
+            if let Some(level) = matched {
+                channel.view.security_level = level;
+            }
+        }
+    }
     let view = FeedView {
         host: host.to_string(),
         updated,
@@ -559,6 +932,9 @@ pub fn feed_json() -> Result<String> {
 pub fn install_json(id: i64) -> Result<String> {
     if id <= 0 {
         bail!("Keybox channel id must be positive");
+    }
+    if id >= HQ1026_ID_BASE {
+        return install_hq1026(id - HQ1026_ID_BASE);
     }
     if id < EVOKER_ID_BASE {
         bail!(
@@ -692,6 +1068,10 @@ mod tests {
         assert_eq!(parse_iso_expiry("not a date"), (String::new(), String::new(), None));
         assert_eq!(parse_iso_expiry("2026-02-30T12:00:00Z"), (String::new(), String::new(), None));
         assert_eq!(parse_iso_expiry("2024-02-29T12:00:00Z").1, "2024-02-29");
+        assert_eq!(
+            parse_iso_expiry("2027-01-02 06:07"),
+            ("2027-01-02 06:07".to_string(), "2027-01-02".to_string(), Some(1_798_870_020_000))
+        );
     }
 
     #[test]
@@ -738,7 +1118,10 @@ mod tests {
             "key_match": true,
             "root": {
                 "kind": "rkp"
-            }
+            },
+            "serials": ["aa", "bb"],
+            "green": 3,
+            "red": 1
         }"#,
         );
         let channel = build_evoker_channel(0, entry).unwrap();
@@ -749,6 +1132,10 @@ mod tests {
         assert!(!channel.view.incomplete);
         assert!(channel.view.rkp);
         assert_eq!(channel.view.source, "evoker.qzz.io");
+        assert_eq!(channel.view.green, Some(3));
+        assert_eq!(channel.view.red, Some(1));
+        assert!(channel.view.security_level.is_empty());
+        assert_eq!(channel.serials, vec!["aa".to_string(), "bb".to_string()]);
         assert_eq!(channel.view.expires, "2027-01-12 10:57");
         assert_eq!(channel.view.expires_date, "2027-01-12");
         assert_eq!(
@@ -795,13 +1182,15 @@ mod tests {
         )
         .unwrap();
         let channel = build_kowx_channel(entry).unwrap();
-        assert_eq!(channel.view.id, 143);
+        assert_eq!(channel.view.id, KOWX_ID_BASE + 143);
         assert_eq!(channel.view.name, "TAKR 143");
         assert_eq!(channel.view.status, "valid");
         assert!(!channel.view.downloadable);
         assert!(channel.view.rkp);
         assert_eq!(channel.view.source, "keybox.kowx712.cc");
         assert!(channel.view.sha256.is_empty());
+        assert!(channel.view.security_level.is_empty());
+        assert!(channel.view.green.is_none());
         assert!(channel.download_url.is_none());
         assert!(channel.sha256.is_none());
         assert_eq!(channel.view.expires, "2027-01-13 15:15");
@@ -847,7 +1236,68 @@ mod tests {
     }
 
     #[test]
-    fn uri_checks_restrict_downloads_to_the_two_catalogues() {
+    fn hq1026_channels_expose_levels_and_downloadability() {
+        let channel: Hq1026Channel = serde_json::from_str(
+            r#"{"id":7,"name":"kb7","brand":"Xiaomi","serial":"fa8a808fbcfe16fcd6145aa8e86c3867","expires":"2027-01-02 06:07","status":"ok","keys":[{"security_level":"tee","chain_valid":true}],"rkp_issuance":{"schema":"rkp.issuance.v1"}}"#,
+        )
+        .unwrap();
+        let built = build_hq1026_channel(channel).unwrap();
+        assert_eq!(built.view.id, HQ1026_ID_BASE + 7);
+        assert_eq!(built.view.name, "kb7");
+        assert_eq!(built.view.brand, "Xiaomi");
+        assert_eq!(built.view.serial, "fa8a808fbcfe16fcd6145aa8e86c3867");
+        assert_eq!(built.view.status, "valid");
+        assert_eq!(built.view.security_level, "tee");
+        assert!(built.view.downloadable);
+        assert!(built.view.rkp);
+        assert!(!built.view.incomplete);
+        assert_eq!(built.view.source, "hq1026.top");
+        assert_eq!(built.view.expires, "2027-01-02 06:07");
+        assert_eq!(built.view.expires_at, Some(1_798_870_020_000));
+        assert!(built.view.green.is_none());
+        assert_eq!(built.serials, vec!["fa8a808fbcfe16fcd6145aa8e86c3867".to_string()]);
+        let invalid: Hq1026Channel = serde_json::from_str(r#"{"id":0,"name":"x"}"#).unwrap();
+        assert!(build_hq1026_channel(invalid).is_none());
+    }
+
+    #[test]
+    fn hq1026_security_level_requires_a_unanimous_known_level() {
+        let level = |first: &str, second: &str| {
+            hq1026_security_level(&[
+                Hq1026Key { security_level: first.to_string(), chain_valid: None },
+                Hq1026Key { security_level: second.to_string(), chain_valid: None },
+            ])
+        };
+        assert_eq!(level("tee", "tee"), "tee");
+        assert_eq!(level("strongbox", "StrongBox"), "strongbox");
+        assert_eq!(level("tee", "strongbox"), "");
+        assert_eq!(level("tee", "unknown"), "");
+        assert_eq!(level("", ""), "");
+    }
+
+    #[test]
+    fn hq1026_list_parsing_reads_rows_and_rejects_bad_status() {
+        let digest = "7a6d56f369c530303474afde156005d4afa95fb0c6bb88b957280b9eda6c6203";
+        let body = format!(
+            "status=0\ncount=1\ndigest=sha256\n\n7|kb7|https://hq1026.top/cobalt/files/kb_x/keybox.xml|{digest}|1\n"
+        );
+        let rows = parse_hq1026_list(&body).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, 7);
+        assert_eq!(rows[0].name, "kb7");
+        assert_eq!(rows[0].sha256, digest);
+        assert!(parse_hq1026_list("status=5\n\n").is_err());
+        assert!(parse_hq1026_list("count=1\n\n").is_err());
+        let bad = "status=0\n\n7|kb7|https://hq1026.top/cobalt/files/a.xml|deadbeef|1\n";
+        assert!(parse_hq1026_list(bad).unwrap().is_empty());
+        let duplicate = format!(
+            "status=0\n\n1|a|https://hq1026.top/cobalt/files/a.xml|{digest}\n1|b|https://hq1026.top/cobalt/files/b.xml|{digest}\n"
+        );
+        assert!(parse_hq1026_list(&duplicate).is_err());
+    }
+
+    #[test]
+    fn uri_checks_restrict_downloads_to_the_configured_catalogues() {
         assert!(is_evoker_file_uri(
             &"https://evoker.qzz.io/keys/0fbf4628d3f2b58f.xml".parse().unwrap()
         ));
@@ -858,5 +1308,14 @@ mod tests {
         assert!(!is_evoker_uri(&"https://evoker.qzz.io.evil.example/keys.json".parse().unwrap()));
         assert!(is_kowx_uri(&"https://keybox.kowx712.cc/api/keyboxes".parse().unwrap()));
         assert!(!is_kowx_uri(&"https://example.com/api/keyboxes".parse().unwrap()));
+        assert!(is_hq1026_uri(&"https://hq1026.top/cobalt/v1/keyboxes-status".parse().unwrap()));
+        assert!(!is_hq1026_uri(&"http://hq1026.top/cobalt/v1/keyboxes-status".parse().unwrap()));
+        assert!(!is_hq1026_uri(&"https://example.com/cobalt/v1/keyboxes-status".parse().unwrap()));
+        assert!(is_hq1026_file_uri(
+            &"https://hq1026.top/cobalt/files/kb_x/keybox.xml".parse().unwrap()
+        ));
+        assert!(!is_hq1026_file_uri(
+            &"https://hq1026.top/cobalt/v1/keyboxes-status".parse().unwrap()
+        ));
     }
 }

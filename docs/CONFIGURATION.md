@@ -163,9 +163,12 @@ a downward drag, or Android Back dismisses a sheet without leaving Tools. A row
 shows a progress indicator while its action runs, and a sheet row is disabled
 only when all of its actions are busy.
 
-The **Fetch Keybox** panel lists channels from two third-party catalogues:
-evoker.qzz.io links each entry to a downloadable file, while keybox.kowx712.cc
-only lists entries whose download endpoint needs a browser. It keeps manual
+The **Fetch Keybox** panel lists channels from three third-party catalogues:
+evoker.qzz.io links each entry to a downloadable file and carries green/red
+grading counts; hq1026.top lists the TenS26 channels with brand, expiry,
+security level and token-authenticated links; keybox.kowx712.cc only lists
+entries whose download endpoint needs a browser. Entries from every catalogue
+share the same status, type, security, source and brand filters. It keeps manual
 channel selection and can enable background automatic updates. When enabled,
 OMK checks no more often than every six hours and only updates an invalid Keybox
 or one whose earliest certificate expires within 30 days. It uses a fresh

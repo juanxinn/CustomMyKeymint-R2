@@ -11,6 +11,7 @@ import {
 import { Close } from 'miuix-vue/icons'
 import MiuixBottomSheet from './StableBottomSheet.vue'
 import { type Cli, type KeyboxFeed, type KeyboxFeedChannel } from '../cli'
+import { brandBackground, resolveBrand, type BrandBadge } from '../keybox_brand'
 import { afterPaint } from '../app_list/app_list'
 import { i18n } from '../i18n'
 import { isDev } from '../utils/dev'
@@ -32,6 +33,7 @@ const query = ref('')
 const sourceFilter = ref('')
 const statusFilter = ref('')
 const kindFilter = ref('')
+const securityFilter = ref('')
 const brandFilter = ref('')
 const hideExpired = ref(true)
 const autoUpdateEnabled = ref(false)
@@ -57,6 +59,43 @@ function statusGroup(channel: KeyboxFeedChannel): string {
   if (status === 'expired') return 'expired'
   if (status === 'strong' || status === 'valid') return 'usable'
   return 'unknown'
+}
+
+function greenRating(channel: KeyboxFeedChannel): 'three' | 'partial' | 'unrated' | null {
+  if (channel.green === null) return null
+  if (channel.green >= 3) return 'three'
+  if (channel.green > 0 || (channel.red ?? 0) > 0) return 'partial'
+  return 'unrated'
+}
+
+function greenText(channel: KeyboxFeedChannel): string {
+  const rating = greenRating(channel)
+  if (rating === 'three') return i18n.t('keybox_feed_green_three')
+  if (rating === 'partial') {
+    return i18n.t('keybox_feed_green_counts', channel.green, channel.red ?? 0)
+  }
+  if (rating === 'unrated') return i18n.t('keybox_feed_green_unrated')
+  return ''
+}
+
+function brandBadge(channel: KeyboxFeedChannel): BrandBadge | null {
+  return resolveBrand(channel.brand)
+}
+
+function brandText(channel: KeyboxFeedChannel): string {
+  return brandBadge(channel)?.name ?? i18n.t('keybox_feed_brand_unknown')
+}
+
+function brandStyle(channel: KeyboxFeedChannel): Record<string, string> {
+  const badge = brandBadge(channel)
+  if (!badge) return {}
+  return { color: badge.color, backgroundColor: brandBackground(badge.color) }
+}
+
+function securityText(channel: KeyboxFeedChannel): string {
+  if (channel.security_level === 'tee') return 'TEE'
+  if (channel.security_level === 'strongbox') return 'StrongBox'
+  return ''
 }
 
 function expiryTone(channel: KeyboxFeedChannel): 'error' | 'warning' | 'normal' {
@@ -90,7 +129,7 @@ const sources = computed<string[]>(() => {
 
 const hasActiveFilters = computed(() => Boolean(
   query.value.trim() || sourceFilter.value || statusFilter.value
-  || kindFilter.value || brandFilter.value,
+  || kindFilter.value || securityFilter.value || brandFilter.value,
 ))
 
 function clearFilters(): void {
@@ -98,6 +137,7 @@ function clearFilters(): void {
   sourceFilter.value = ''
   statusFilter.value = ''
   kindFilter.value = ''
+  securityFilter.value = ''
   brandFilter.value = ''
 }
 
@@ -110,12 +150,13 @@ const channels = computed<KeyboxFeedChannel[]>(() => {
     if (statusFilter.value && statusGroup(channel) !== statusFilter.value) return false
     if (kindFilter.value === 'rkp' && !channel.rkp) return false
     if (kindFilter.value === 'hardware' && channel.rkp) return false
+    if (securityFilter.value && channel.security_level !== securityFilter.value) return false
     if (sourceFilter.value && channel.source !== sourceFilter.value) return false
     if (brandFilter.value && channel.brand !== brandFilter.value) return false
     if (keyword) {
       const haystack = [
         channel.name, channel.brand, channel.sha256, channel.source,
-        channel.status, channel.serial,
+        channel.status, channel.serial, channel.security_level,
       ]
       if (!haystack.some(value => value.toLowerCase().includes(keyword))) return false
     }
@@ -204,6 +245,7 @@ watch(() => props.modelValue, open => {
     sourceFilter.value = ''
     statusFilter.value = ''
     kindFilter.value = ''
+    securityFilter.value = ''
     brandFilter.value = ''
     void load()
     void loadAutoUpdateSetting()
@@ -265,6 +307,18 @@ watch(() => props.modelValue, open => {
               @click="kindFilter = 'hardware'">{{ i18n.t('keybox_feed_kind_hardware') }}</button>
           </div>
         </div>
+        <div class="keybox-feed-filter-row">
+          <span class="keybox-feed-filter-label">{{ i18n.t('keybox_feed_filter_security') }}</span>
+          <div class="keybox-feed-chips">
+            <button type="button" class="keybox-feed-chip" :class="{ active: securityFilter === '' }"
+              @click="securityFilter = ''">{{ i18n.t('keybox_feed_all') }}</button>
+            <button type="button" class="keybox-feed-chip" :class="{ active: securityFilter === 'tee' }"
+              @click="securityFilter = 'tee'">TEE</button>
+            <button type="button" class="keybox-feed-chip"
+              :class="{ active: securityFilter === 'strongbox' }"
+              @click="securityFilter = 'strongbox'">StrongBox</button>
+          </div>
+        </div>
         <div v-if="sources.length > 1" class="keybox-feed-filter-row">
           <span class="keybox-feed-filter-label">{{ i18n.t('keybox_feed_filter_source') }}</span>
           <div class="keybox-feed-chips">
@@ -319,9 +373,14 @@ watch(() => props.modelValue, open => {
           <div class="keybox-feed-row">
             <div class="keybox-feed-row-main">
               <strong>{{ channel.name || i18n.t('keybox_feed_unnamed', channel.id) }}</strong>
+              <div class="keybox-feed-row-badges">
+                <span class="keybox-feed-brand" :style="brandStyle(channel)">{{ brandText(channel) }}</span>
+                <span v-if="greenRating(channel)" class="keybox-feed-rating"
+                  :data-tone="greenRating(channel)">{{ greenText(channel) }}</span>
+              </div>
               <span class="keybox-feed-sub">
                 {{ channel.rkp ? 'RKP' : i18n.t('keybox_feed_kind_hardware') }}
-                · {{ channel.brand || i18n.t('keybox_feed_brand_unknown') }}
+                <template v-if="securityText(channel)"> · {{ securityText(channel) }}</template>
                 <template v-if="channel.serial"> · {{ channel.serial }}</template>
                 · {{ channel.source }} · {{ channel.status }}
               </span>
@@ -432,6 +491,33 @@ watch(() => props.modelValue, open => {
 .keybox-feed-row { display: flex; align-items: center; gap: 12px; padding: 16px; }
 .keybox-feed-row-main { display: grid; gap: 4px; min-width: 0; flex: 1; }
 .keybox-feed-row-main strong { overflow-wrap: anywhere; }
+.keybox-feed-row-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.keybox-feed-brand {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(96, 125, 139, 0.16);
+  color: var(--m-color-on-surface-variant-summary);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.keybox-feed-rating {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(96, 125, 139, 0.14);
+  color: var(--m-color-on-surface-variant-summary);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.keybox-feed-rating[data-tone='three'] { background: rgba(46, 125, 50, 0.14); color: #2e7d32; }
+.keybox-feed-rating[data-tone='partial'] { background: rgba(178, 106, 0, 0.16); color: #b26a00; }
 .keybox-feed-sub {
   color: var(--m-color-on-surface-variant-summary);
   font-size: 12.5px;

@@ -127,6 +127,11 @@ export interface KeyboxFeedChannel {
   rkp: boolean
   /** Lower-case SHA-256 of the downloadable file; empty for list-only entries. */
   sha256: string
+  /** Declared key security level: `tee`, `strongbox`, or empty when unknown. */
+  security_level: '' | 'tee' | 'strongbox'
+  /** Green/red grading counts from the catalogue, or null when none were published. */
+  green: number | null
+  red: number | null
 }
 
 export interface KeyboxFeed {
@@ -502,6 +507,7 @@ function parseKeyboxFeedChannel(value: unknown): KeyboxFeedChannel {
       || !hasOnlyKeys(value, [
         'id', 'name', 'brand', 'serial', 'expires', 'expires_date', 'expires_at',
         'status', 'incomplete', 'downloadable', 'source', 'rkp', 'sha256',
+        'security_level', 'green', 'red',
       ])
       || typeof value.id !== 'number' || !Number.isSafeInteger(value.id) || value.id <= 0
       || !isFeedText(value.name, 64)
@@ -519,7 +525,15 @@ function parseKeyboxFeedChannel(value: unknown): KeyboxFeedChannel {
       || !isFeedText(value.source, 64) || value.source.length === 0
       || typeof value.rkp !== 'boolean'
       || !isFeedText(value.sha256, 64)
-      || (value.sha256 !== '' && !/^[a-f0-9]{64}$/.test(value.sha256))) {
+      || (value.sha256 !== '' && !/^[a-f0-9]{64}$/.test(value.sha256))
+      || (value.security_level !== '' && value.security_level !== 'tee'
+        && value.security_level !== 'strongbox')
+      || (value.green !== null
+        && (typeof value.green !== 'number' || !Number.isSafeInteger(value.green)
+          || value.green < 0))
+      || (value.red !== null
+        && (typeof value.red !== 'number' || !Number.isSafeInteger(value.red)
+          || value.red < 0))) {
     throw new Error('OMK returned an invalid Keybox feed channel')
   }
   return {
@@ -536,6 +550,9 @@ function parseKeyboxFeedChannel(value: unknown): KeyboxFeedChannel {
     source: value.source,
     rkp: value.rkp,
     sha256: value.sha256,
+    security_level: value.security_level as KeyboxFeedChannel['security_level'],
+    green: value.green as number | null,
+    red: value.red as number | null,
   }
 }
 
