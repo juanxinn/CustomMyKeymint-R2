@@ -28,6 +28,11 @@ const error = ref('')
 const busyId = ref<number | null>(null)
 /// Earliest expiry the user is willing to accept, as `YYYY-MM-DD`.
 const notBefore = ref('')
+const query = ref('')
+const sourceFilter = ref('')
+const statusFilter = ref('')
+const kindFilter = ref('')
+const brandFilter = ref('')
 const hideExpired = ref(true)
 const autoUpdateEnabled = ref(false)
 const autoUpdateLoading = ref(false)
@@ -46,6 +51,14 @@ function isExpired(channel: KeyboxFeedChannel): boolean {
   return left !== null && left <= 0
 }
 
+function statusGroup(channel: KeyboxFeedChannel): string {
+  const status = channel.status.toLowerCase()
+  if (status === 'revoked') return 'revoked'
+  if (status === 'expired') return 'expired'
+  if (status === 'strong' || status === 'valid') return 'usable'
+  return 'unknown'
+}
+
 function expiryTone(channel: KeyboxFeedChannel): 'error' | 'warning' | 'normal' {
   const left = daysLeft(channel)
   if (left === null) return 'normal'
@@ -61,11 +74,51 @@ function expiryText(channel: KeyboxFeedChannel): string {
   return i18n.t('keybox_feed_expires_in', channel.expires, left)
 }
 
+const brands = computed<string[]>(() => {
+  const values = new Set<string>()
+  for (const channel of feed.value?.channels ?? []) {
+    if (channel.brand) values.add(channel.brand)
+  }
+  return [...values].sort((left, right) => left.localeCompare(right))
+})
+
+const sources = computed<string[]>(() => {
+  const values = new Set<string>()
+  for (const channel of feed.value?.channels ?? []) values.add(channel.source)
+  return [...values].sort((left, right) => left.localeCompare(right))
+})
+
+const hasActiveFilters = computed(() => Boolean(
+  query.value.trim() || sourceFilter.value || statusFilter.value
+  || kindFilter.value || brandFilter.value,
+))
+
+function clearFilters(): void {
+  query.value = ''
+  sourceFilter.value = ''
+  statusFilter.value = ''
+  kindFilter.value = ''
+  brandFilter.value = ''
+}
+
 const channels = computed<KeyboxFeedChannel[]>(() => {
   const all = feed.value?.channels ?? []
+  const keyword = query.value.trim().toLowerCase()
   return all.filter(channel => {
     if (hideExpired.value && isExpired(channel)) return false
     if (notBefore.value && channel.expires_date && channel.expires_date < notBefore.value) return false
+    if (statusFilter.value && statusGroup(channel) !== statusFilter.value) return false
+    if (kindFilter.value === 'rkp' && !channel.rkp) return false
+    if (kindFilter.value === 'hardware' && channel.rkp) return false
+    if (sourceFilter.value && channel.source !== sourceFilter.value) return false
+    if (brandFilter.value && channel.brand !== brandFilter.value) return false
+    if (keyword) {
+      const haystack = [
+        channel.name, channel.brand, channel.sha256, channel.source,
+        channel.status, channel.serial,
+      ]
+      if (!haystack.some(value => value.toLowerCase().includes(keyword))) return false
+    }
     return true
   })
 })
@@ -147,6 +200,11 @@ defineExpose({ busy: computed(() => busyId.value !== null), requestClose })
 watch(() => props.modelValue, open => {
   if (open) {
     notBefore.value = ''
+    query.value = ''
+    sourceFilter.value = ''
+    statusFilter.value = ''
+    kindFilter.value = ''
+    brandFilter.value = ''
     void load()
     void loadAutoUpdateSetting()
   } else {
@@ -176,6 +234,59 @@ watch(() => props.modelValue, open => {
           @update:model-value="setAutoUpdate" />
       </MiuixCard>
 
+      <div class="keybox-feed-search-row">
+        <input v-model="query" type="search" class="keybox-feed-search"
+          :placeholder="i18n.t('keybox_feed_search')" :aria-label="i18n.t('keybox_feed_search')"
+          :disabled="busyId !== null">
+      </div>
+
+      <div class="keybox-feed-filters">
+        <div class="keybox-feed-filter-row">
+          <span class="keybox-feed-filter-label">{{ i18n.t('keybox_feed_filter_status') }}</span>
+          <div class="keybox-feed-chips">
+            <button type="button" class="keybox-feed-chip" :class="{ active: statusFilter === '' }"
+              @click="statusFilter = ''">{{ i18n.t('keybox_feed_all') }}</button>
+            <button type="button" class="keybox-feed-chip" :class="{ active: statusFilter === 'usable' }"
+              @click="statusFilter = 'usable'">{{ i18n.t('keybox_feed_status_usable') }}</button>
+            <button type="button" class="keybox-feed-chip" :class="{ active: statusFilter === 'expired' }"
+              @click="statusFilter = 'expired'">{{ i18n.t('keybox_feed_status_expired') }}</button>
+            <button type="button" class="keybox-feed-chip" :class="{ active: statusFilter === 'revoked' }"
+              @click="statusFilter = 'revoked'">{{ i18n.t('keybox_feed_status_revoked') }}</button>
+          </div>
+        </div>
+        <div class="keybox-feed-filter-row">
+          <span class="keybox-feed-filter-label">{{ i18n.t('keybox_feed_filter_kind') }}</span>
+          <div class="keybox-feed-chips">
+            <button type="button" class="keybox-feed-chip" :class="{ active: kindFilter === '' }"
+              @click="kindFilter = ''">{{ i18n.t('keybox_feed_all') }}</button>
+            <button type="button" class="keybox-feed-chip" :class="{ active: kindFilter === 'rkp' }"
+              @click="kindFilter = 'rkp'">RKP</button>
+            <button type="button" class="keybox-feed-chip" :class="{ active: kindFilter === 'hardware' }"
+              @click="kindFilter = 'hardware'">{{ i18n.t('keybox_feed_kind_hardware') }}</button>
+          </div>
+        </div>
+        <div v-if="sources.length > 1" class="keybox-feed-filter-row">
+          <span class="keybox-feed-filter-label">{{ i18n.t('keybox_feed_filter_source') }}</span>
+          <div class="keybox-feed-chips">
+            <button type="button" class="keybox-feed-chip" :class="{ active: sourceFilter === '' }"
+              @click="sourceFilter = ''">{{ i18n.t('keybox_feed_all') }}</button>
+            <button v-for="source in sources" :key="source" type="button" class="keybox-feed-chip"
+              :class="{ active: sourceFilter === source }" @click="sourceFilter = source">{{ source }}</button>
+          </div>
+        </div>
+        <div v-if="brands.length > 1" class="keybox-feed-filter-row">
+          <span class="keybox-feed-filter-label">{{ i18n.t('keybox_feed_filter_brand') }}</span>
+          <select v-model="brandFilter" class="keybox-feed-select" :disabled="busyId !== null"
+            :aria-label="i18n.t('keybox_feed_filter_brand')">
+            <option value="">{{ i18n.t('keybox_feed_brand_all') }}</option>
+            <option v-for="brand in brands" :key="brand" :value="brand">{{ brand }}</option>
+          </select>
+        </div>
+        <MiuixButton v-if="hasActiveFilters" :disabled="busyId !== null" @click="clearFilters">
+          {{ i18n.t('keybox_feed_clear_filters') }}
+        </MiuixButton>
+      </div>
+
       <div class="keybox-feed-toolbar">
         <label class="keybox-feed-date">
           <span>{{ i18n.t('keybox_feed_not_before') }}</span>
@@ -199,6 +310,9 @@ watch(() => props.modelValue, open => {
         <p class="keybox-feed-meta">
           {{ feed.updated || i18n.t('keybox_feed_updated_unknown') }}
           <span v-if="feed.stale"> · {{ i18n.t('keybox_feed_stale') }}</span>
+          <span v-if="channels.length !== feed.channels.length">
+            · {{ i18n.t('keybox_feed_matched', channels.length, feed.channels.length) }}
+          </span>
         </p>
 
         <MiuixCard v-for="channel in channels" :key="channel.id" press-feedback="none">
@@ -206,8 +320,10 @@ watch(() => props.modelValue, open => {
             <div class="keybox-feed-row-main">
               <strong>{{ channel.name || i18n.t('keybox_feed_unnamed', channel.id) }}</strong>
               <span class="keybox-feed-sub">
-                {{ channel.brand || i18n.t('keybox_feed_brand_unknown') }}
+                {{ channel.rkp ? 'RKP' : i18n.t('keybox_feed_kind_hardware') }}
+                · {{ channel.brand || i18n.t('keybox_feed_brand_unknown') }}
                 <template v-if="channel.serial"> · {{ channel.serial }}</template>
+                · {{ channel.source }} · {{ channel.status }}
               </span>
               <span class="keybox-feed-expiry" :data-tone="expiryTone(channel)">
                 {{ expiryText(channel) }}
@@ -247,6 +363,53 @@ watch(() => props.modelValue, open => {
 
 <style scoped>
 .keybox-feed { display: grid; gap: 12px; padding: 0 4px 24px; }
+.keybox-feed-search-row { display: flex; }
+.keybox-feed-search {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--m-color-outline-variant);
+  border-radius: 14px;
+  background: var(--m-color-surface-container);
+  color: inherit;
+  font: inherit;
+}
+.keybox-feed-filters { display: grid; gap: 8px; justify-items: start; }
+.keybox-feed-filter-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.keybox-feed-filter-label {
+  flex: none;
+  min-width: 34px;
+  color: var(--m-color-on-surface-variant-summary);
+  font-size: 12.5px;
+}
+.keybox-feed-chips { display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.keybox-feed-chip {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--m-color-outline-variant);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+.keybox-feed-chip.active {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--m-color-primary) 14%, transparent);
+  color: var(--m-color-primary);
+}
+.keybox-feed-select {
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--m-color-outline-variant);
+  border-radius: 12px;
+  background: var(--m-color-surface-container);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
 .keybox-feed-note {
   margin: 0;
   color: var(--m-color-on-surface-variant-summary);

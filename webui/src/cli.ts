@@ -121,6 +121,12 @@ export interface KeyboxFeedChannel {
   incomplete: boolean
   /** False for catalogue entries whose source has no direct download link. */
   downloadable: boolean
+  /** Catalogue host the entry came from. */
+  source: string
+  /** True when the chain is backed by an RKP key instead of a hardware root. */
+  rkp: boolean
+  /** Lower-case SHA-256 of the downloadable file; empty for list-only entries. */
+  sha256: string
 }
 
 export interface KeyboxFeed {
@@ -495,7 +501,7 @@ function parseKeyboxFeedChannel(value: unknown): KeyboxFeedChannel {
   if (!isRecord(value)
       || !hasOnlyKeys(value, [
         'id', 'name', 'brand', 'serial', 'expires', 'expires_date', 'expires_at',
-        'status', 'incomplete', 'downloadable',
+        'status', 'incomplete', 'downloadable', 'source', 'rkp', 'sha256',
       ])
       || typeof value.id !== 'number' || !Number.isSafeInteger(value.id) || value.id <= 0
       || !isFeedText(value.name, 64)
@@ -509,7 +515,11 @@ function parseKeyboxFeedChannel(value: unknown): KeyboxFeedChannel {
           || value.expires_at < 0))
       || !isFeedText(value.status, 32)
       || typeof value.incomplete !== 'boolean'
-      || typeof value.downloadable !== 'boolean') {
+      || typeof value.downloadable !== 'boolean'
+      || !isFeedText(value.source, 64) || value.source.length === 0
+      || typeof value.rkp !== 'boolean'
+      || !isFeedText(value.sha256, 64)
+      || (value.sha256 !== '' && !/^[a-f0-9]{64}$/.test(value.sha256))) {
     throw new Error('OMK returned an invalid Keybox feed channel')
   }
   return {
@@ -523,6 +533,9 @@ function parseKeyboxFeedChannel(value: unknown): KeyboxFeedChannel {
     status: value.status,
     incomplete: value.incomplete,
     downloadable: value.downloadable,
+    source: value.source,
+    rkp: value.rkp,
+    sha256: value.sha256,
   }
 }
 

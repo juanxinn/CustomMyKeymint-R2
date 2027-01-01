@@ -71,6 +71,12 @@ struct FeedChannelView {
     incomplete: bool,
     /// Whether the catalogue publishes a direct link this module can follow.
     downloadable: bool,
+    /// Catalogue host the entry came from.
+    source: String,
+    /// Whether the chain is backed by an RKP key instead of a hardware root.
+    rkp: bool,
+    /// Lower-case SHA-256 the downloadable file must match; empty for list-only entries.
+    sha256: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -121,6 +127,14 @@ struct EvokerEntry {
     chain_ok: Option<bool>,
     #[serde(default)]
     key_match: Option<bool>,
+    #[serde(default)]
+    root: Option<EvokerRoot>,
+}
+
+#[derive(Debug, Deserialize)]
+struct EvokerRoot {
+    #[serde(default)]
+    kind: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -139,6 +153,8 @@ struct KowxEntry {
     nearest_expiry: Option<String>,
     #[serde(default)]
     display: Option<bool>,
+    #[serde(default)]
+    is_rkp: Option<bool>,
 }
 
 /// One catalogue entry with the fields the downloader and automatic update
@@ -354,6 +370,11 @@ fn build_evoker_channel(index: usize, entry: EvokerEntry) -> Option<Channel> {
         "unknown"
     };
     let incomplete = entry.chain_ok == Some(false) || entry.key_match == Some(false);
+    let rkp = entry
+        .root
+        .as_ref()
+        .and_then(|root| root.kind.as_deref())
+        .is_some_and(|kind| kind.eq_ignore_ascii_case("rkp"));
     let (expires, expires_date, expires_at) =
         parse_iso_expiry(entry.expires_at.as_deref().unwrap_or(""));
     Some(Channel {
@@ -368,6 +389,9 @@ fn build_evoker_channel(index: usize, entry: EvokerEntry) -> Option<Channel> {
             status: status.to_string(),
             incomplete,
             downloadable: true,
+            source: EVOKER_HOST.to_string(),
+            rkp,
+            sha256: sha256.clone(),
         },
         download_url: Some(url),
         sha256: Some(sha256),
@@ -399,6 +423,9 @@ fn build_kowx_channel(entry: KowxEntry) -> Option<Channel> {
             status: status.to_string(),
             incomplete: false,
             downloadable: false,
+            source: KOWX_HOST.to_string(),
+            rkp: entry.is_rkp.unwrap_or(false),
+            sha256: String::new(),
         },
         download_url: None,
         sha256: None,
@@ -708,7 +735,10 @@ mod tests {
             "status": "strong",
             "crl_revoked": false,
             "chain_ok": true,
-            "key_match": true
+            "key_match": true,
+            "root": {
+                "kind": "rkp"
+            }
         }"#,
         );
         let channel = build_evoker_channel(0, entry).unwrap();
@@ -717,6 +747,8 @@ mod tests {
         assert_eq!(channel.view.status, "strong");
         assert!(channel.view.downloadable);
         assert!(!channel.view.incomplete);
+        assert!(channel.view.rkp);
+        assert_eq!(channel.view.source, "evoker.qzz.io");
         assert_eq!(channel.view.expires, "2027-01-12 10:57");
         assert_eq!(channel.view.expires_date, "2027-01-12");
         assert_eq!(
@@ -759,7 +791,7 @@ mod tests {
     #[test]
     fn kowx_entries_are_listed_without_a_download_link() {
         let entry: KowxEntry = serde_json::from_str(
-            r#"{"id":143,"status":"valid","nearest_expiry":"2027-01-13T15:15:39Z","display":true}"#,
+            r#"{"id":143,"status":"valid","nearest_expiry":"2027-01-13T15:15:39Z","display":true,"is_rkp":true}"#,
         )
         .unwrap();
         let channel = build_kowx_channel(entry).unwrap();
@@ -767,6 +799,9 @@ mod tests {
         assert_eq!(channel.view.name, "TAKR 143");
         assert_eq!(channel.view.status, "valid");
         assert!(!channel.view.downloadable);
+        assert!(channel.view.rkp);
+        assert_eq!(channel.view.source, "keybox.kowx712.cc");
+        assert!(channel.view.sha256.is_empty());
         assert!(channel.download_url.is_none());
         assert!(channel.sha256.is_none());
         assert_eq!(channel.view.expires, "2027-01-13 15:15");
