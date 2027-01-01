@@ -238,7 +238,7 @@ fn split_timezone(value: &str) -> Option<(&str, i64)> {
     if let Some(clock) = value.strip_suffix('Z').or_else(|| value.strip_suffix('z')) {
         return Some((clock, 0));
     }
-    let index = value.rfind(|character| character == '+' || character == '-')?;
+    let index = value.rfind(['+', '-'])?;
     let (clock, offset) = value.split_at(index);
     let sign = if offset.starts_with('-') { -1 } else { 1 };
     let offset = &offset[1..];
