@@ -378,10 +378,8 @@ fn parse_clock(value: &str) -> Option<(i64, i64, i64)> {
 /// strings and `None`.
 fn parse_iso_expiry(raw: &str) -> (String, String, Option<i64>) {
     let trimmed = raw.trim();
-    let (date_part, time_part) = trimmed
-        .split_once('T')
-        .or_else(|| trimmed.split_once(' '))
-        .unwrap_or((trimmed, ""));
+    let (date_part, time_part) =
+        trimmed.split_once('T').or_else(|| trimmed.split_once(' ')).unwrap_or((trimmed, ""));
     let mut parts = date_part.split('-');
     let (Some(year), Some(month), Some(day)) = (parts.next(), parts.next(), parts.next()) else {
         return (String::new(), String::new(), None);
@@ -614,11 +612,7 @@ fn build_hq1026_channel(channel: Hq1026Channel) -> Option<Channel> {
         return None;
     }
     let name = clean_text(&channel.name, 64);
-    let name = if name.is_empty() {
-        format!("keybox-{}", channel.id)
-    } else {
-        name
-    };
+    let name = if name.is_empty() { format!("keybox-{}", channel.id) } else { name };
     let brand = clean_text(&channel.brand, 64);
     let serial = clean_text(&channel.serial, 128);
     let raw_status = channel.status.trim().to_ascii_lowercase();
@@ -628,16 +622,12 @@ fn build_hq1026_channel(channel: Hq1026Channel) -> Option<Channel> {
         "expired" => "expired",
         _ => "unknown",
     };
-    let incomplete = raw_status == "incomplete"
-        || channel.keys.iter().any(|key| key.chain_valid == Some(false));
+    let incomplete =
+        raw_status == "incomplete" || channel.keys.iter().any(|key| key.chain_valid == Some(false));
     let (expires, expires_date, expires_at) = parse_iso_expiry(&channel.expires);
     let security_level = hq1026_security_level(&channel.keys);
     let rkp = channel.rkp_issuance.is_some();
-    let serials = if serial.is_empty() {
-        Vec::new()
-    } else {
-        vec![serial.clone()]
-    };
+    let serials = if serial.is_empty() { Vec::new() } else { vec![serial.clone()] };
     Some(Channel {
         view: FeedChannelView {
             id,
