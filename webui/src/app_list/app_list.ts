@@ -48,26 +48,24 @@ interface AndroidUser {
   current: boolean
 }
 
-export async function getCurrentAndroidUserId(): Promise<number> {
+async function queryAndroidUsers(): Promise<AndroidUser[]> {
+  let currentUserId: number | null = null
   for (const command of ['am get-current-user', 'cmd activity get-current-user']) {
     try {
       const result = await exec(command)
       const value = result.stdout.trim()
       if (result.errno === 0 && /^\d+$/.test(value) && Number.isSafeInteger(Number(value))) {
-        return Number(value)
+        currentUserId = Number(value)
+        break
       }
     } catch {
       // Try the alternate ActivityManager command.
     }
   }
   // A root WebUI bridge can belong to a different user than the foreground
-  // Android session. Never assume user 0 when ActivityManager cannot identify
-  // the current user.
-  throw new Error('Unable to identify the current Android user')
-}
-
-async function queryAndroidUsers(): Promise<AndroidUser[]> {
-  const currentUserId = await getCurrentAndroidUserId()
+  // Android session. Never label a bridge package snapshot as user 0 or as an
+  // arbitrary profile when ActivityManager cannot identify the current user.
+  if (currentUserId === null) throw new Error('Unable to identify the current Android user')
 
   const userIds = new Set([currentUserId])
   for (const command of ['cmd user list', 'pm list users']) {

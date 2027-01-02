@@ -77,11 +77,6 @@
     <string name="keybox_feed_expires_in">%s - 剩 %s 天</string>
     <string name="keybox_feed_incomplete">证书链不完整</string>
     <string name="keybox_feed_install">安装</string>
-    <string name="keybox_feed_not_downloadable">方案3 不提供直链，请在浏览器打开站点下载，再通过「更换Keybox」导入 XML；也可复制链接到浏览器。</string>
-    <string name="keybox_feed_open_browser">打开浏览器</string>
-    <string name="keybox_feed_copy_link">复制链接</string>
-    <string name="keybox_feed_link_copied">已复制站点链接，可粘贴到浏览器</string>
-    <string name="keybox_feed_copy_failed">无法自动复制，请长按链接手动复制</string>
     <string name="keybox_feed_search">搜索名称、品牌、SHA-256、状态或方案</string>
     <string name="keybox_feed_all">全部</string>
     <string name="keybox_feed_filter_status">状态</string>

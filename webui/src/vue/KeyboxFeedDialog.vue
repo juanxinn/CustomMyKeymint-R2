@@ -39,22 +39,13 @@ const hideExpired = ref(true)
 const autoUpdateEnabled = ref(false)
 const autoUpdateLoading = ref(false)
 const autoUpdateBusy = ref(false)
-const openingBrowser = ref(false)
 let generation = 0
 
 const title = computed(() => i18n.t('keybox_feed_title'))
 
-const KOWX_SOURCE = 'keybox.kowx712.cc'
-const KOWX_SITE_URL = 'https://keybox.kowx712.cc/'
-
 const SOURCE_PLANS: Record<string, string> = {
   'evoker.qzz.io': '1',
   'hq1026.top': '2',
-  [KOWX_SOURCE]: '3',
-}
-
-function isPlan3(channel: KeyboxFeedChannel): boolean {
-  return channel.source === KOWX_SOURCE && !channel.downloadable
 }
 
 function sourceLabel(source: string): string {
@@ -189,7 +180,6 @@ const channels = computed<KeyboxFeedChannel[]>(() => {
 })
 
 const hiddenByFilter = computed(() => (feed.value?.channels.length ?? 0) - channels.value.length)
-const hasPlan3 = computed(() => channels.value.some(isPlan3))
 
 async function load(): Promise<void> {
   const current = ++generation
@@ -239,7 +229,7 @@ async function setAutoUpdate(enabled: boolean): Promise<void> {
 }
 
 async function install(channel: KeyboxFeedChannel): Promise<void> {
-  if (busyId.value !== null || isDev() || !channel.downloadable) return
+  if (busyId.value !== null || isDev()) return
   busyId.value = channel.id
   try {
     await afterPaint()
@@ -252,40 +242,6 @@ async function install(channel: KeyboxFeedChannel): Promise<void> {
     emit('notify', reason instanceof Error ? reason.message : String(reason), true)
   } finally {
     busyId.value = null
-  }
-}
-
-async function openSite(): Promise<void> {
-  if (openingBrowser.value || isDev()) return
-  openingBrowser.value = true
-  try {
-    await props.cli.openBrowser(KOWX_SITE_URL)
-  } catch (reason) {
-    emit('notify', reason instanceof Error ? reason.message : String(reason), true)
-  } finally {
-    openingBrowser.value = false
-  }
-}
-
-async function copySiteUrl(): Promise<void> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(KOWX_SITE_URL)
-    } else {
-      const field = document.createElement('textarea')
-      field.value = KOWX_SITE_URL
-      field.setAttribute('readonly', '')
-      field.style.position = 'fixed'
-      field.style.opacity = '0'
-      document.body.appendChild(field)
-      field.select()
-      const copied = document.execCommand('copy')
-      field.remove()
-      if (!copied) throw new Error('Clipboard unavailable')
-    }
-    emit('notify', i18n.t('keybox_feed_link_copied'))
-  } catch {
-    emit('notify', i18n.t('keybox_feed_copy_failed'), true)
   }
 }
 
@@ -428,21 +384,6 @@ watch(() => props.modelValue, open => {
           </span>
         </p>
 
-        <div v-if="hasPlan3" class="keybox-feed-plan3">
-          <p class="keybox-feed-note">{{ i18n.t('keybox_feed_not_downloadable') }}</p>
-          <div class="keybox-feed-plan3-row">
-            <span class="keybox-feed-plan3-url">{{ KOWX_SITE_URL }}</span>
-            <div class="keybox-feed-plan3-actions">
-              <MiuixButton :disabled="openingBrowser || isDev()" @click="openSite">
-                {{ i18n.t('keybox_feed_open_browser') }}
-              </MiuixButton>
-              <MiuixButton @click="copySiteUrl">
-                {{ i18n.t('keybox_feed_copy_link') }}
-              </MiuixButton>
-            </div>
-          </div>
-        </div>
-
         <MiuixCard v-for="channel in channels" :key="channel.id" press-feedback="none">
           <div class="keybox-feed-row">
             <div class="keybox-feed-row-main">
@@ -465,16 +406,11 @@ watch(() => props.modelValue, open => {
                 {{ i18n.t('keybox_feed_incomplete') }}
               </span>
             </div>
-            <MiuixButton v-if="channel.downloadable" class="keybox-feed-action" type="primary"
+            <MiuixButton class="keybox-feed-action" type="primary"
               :disabled="busyId !== null || isDev()" @click="install(channel)">
               <MiuixProgressIndicator v-if="busyId === channel.id" type="circular" :size="18" />
               {{ i18n.t('keybox_feed_install') }}
             </MiuixButton>
-            <MiuixButton v-else-if="isPlan3(channel)" class="keybox-feed-action"
-              :disabled="openingBrowser || isDev()" @click="openSite">
-              {{ i18n.t('keybox_feed_open_browser') }}
-            </MiuixButton>
-            <span v-else class="keybox-feed-note">{{ i18n.t('keybox_feed_not_downloadable') }}</span>
           </div>
         </MiuixCard>
 
@@ -566,27 +502,7 @@ watch(() => props.modelValue, open => {
   color: inherit;
   font: inherit;
 }
-.keybox-feed-plan3 {
-  display: grid;
-  gap: 8px;
-  padding: 12px 14px;
-  border: 1px solid var(--m-color-outline-variant);
-  border-radius: 14px;
-  background: var(--m-color-surface-container);
-}
-.keybox-feed-plan3-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.keybox-feed-plan3-url {
-  flex: 1 1 180px;
-  min-width: 0;
-  color: var(--m-color-primary);
-  font-size: 12.5px;
-  overflow-wrap: anywhere;
-  user-select: all;
-  -webkit-user-select: all;
-}
-.keybox-feed-plan3-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .keybox-feed-row { display: flex; align-items: flex-start; gap: 12px; padding: 16px; }
-.keybox-feed-row > .keybox-feed-note { flex: none; max-width: 40%; }
 .keybox-feed-row-main {
   display: flex;
   flex-direction: column;

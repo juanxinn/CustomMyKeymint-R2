@@ -1,5 +1,4 @@
 import { exec, spawn } from 'kernelsu-alt'
-import { getCurrentAndroidUserId } from './app_list/app_list'
 import { isValidPackageName, normalizeScoopTargets, parseScoopTarget } from './package_name'
 import {
   ANDROID_SECURITY_BULLETIN_MIRROR_URL,
@@ -120,13 +119,11 @@ export interface KeyboxFeedChannel {
   expires_at: number | null
   status: string
   incomplete: boolean
-  /** False for catalogue entries whose source has no direct download link. */
-  downloadable: boolean
   /** Catalogue host the entry came from. */
   source: string
   /** True when the chain is backed by an RKP key instead of a hardware root. */
   rkp: boolean
-  /** Lower-case SHA-256 of the downloadable file; empty for list-only entries. */
+  /** Lower-case SHA-256 of the downloaded file; empty when unpublished. */
   sha256: string
   /** Declared key security level: `tee`, `strongbox`, or empty when unknown. */
   security_level: '' | 'tee' | 'strongbox'
@@ -507,7 +504,7 @@ function parseKeyboxFeedChannel(value: unknown): KeyboxFeedChannel {
   if (!isRecord(value)
       || !hasOnlyKeys(value, [
         'id', 'name', 'brand', 'serial', 'expires', 'expires_date', 'expires_at',
-        'status', 'incomplete', 'downloadable', 'source', 'rkp', 'sha256',
+        'status', 'incomplete', 'source', 'rkp', 'sha256',
         'security_level', 'green', 'red',
       ])
       || typeof value.id !== 'number' || !Number.isSafeInteger(value.id) || value.id <= 0
@@ -522,7 +519,6 @@ function parseKeyboxFeedChannel(value: unknown): KeyboxFeedChannel {
           || value.expires_at < 0))
       || !isFeedText(value.status, 32)
       || typeof value.incomplete !== 'boolean'
-      || typeof value.downloadable !== 'boolean'
       || !isFeedText(value.source, 64) || value.source.length === 0
       || typeof value.rkp !== 'boolean'
       || !isFeedText(value.sha256, 64)
@@ -547,7 +543,6 @@ function parseKeyboxFeedChannel(value: unknown): KeyboxFeedChannel {
     expires_at: value.expires_at,
     status: value.status,
     incomplete: value.incomplete,
-    downloadable: value.downloadable,
     source: value.source,
     rkp: value.rkp,
     sha256: value.sha256,
@@ -883,32 +878,6 @@ export class Cli {
     const result = await exec(`/system/bin/am force-stop --user ${userId} ${shellQuote(packageName)}`)
     if (result.errno !== 0 || result.stderr.trim()) {
       throw new Error(result.stderr.trim() || result.stdout.trim() || 'Unable to stop application')
-    }
-  }
-
-  /**
-   * Open an allowlisted HTTPS catalogue page in the current Android user's
-   * browser. Plan 3 (keybox.kowx712.cc) guards its file endpoint behind a
-   * browser challenge, so OMK can only hand the site URL to the user.
-   */
-  async openBrowser(url: string): Promise<void> {
-    let parsed: URL
-    try {
-      parsed = new URL(url)
-    } catch {
-      throw new Error('Invalid browser URL')
-    }
-    if (parsed.protocol !== 'https:' || parsed.hostname !== 'keybox.kowx712.cc'
-        || parsed.username || parsed.password || parsed.port || parsed.search || parsed.hash
-        || (parsed.pathname !== '/' && parsed.pathname !== '')) {
-      throw new Error('Browser URL is not allowed')
-    }
-    const userId = await getCurrentAndroidUserId()
-    const result = await exec(
-      `/system/bin/am start --user ${userId} -a android.intent.action.VIEW -d ${shellQuote(parsed.toString())}`,
-    )
-    if (result.errno !== 0 || /error:|exception/i.test(`${result.stdout}\n${result.stderr}`)) {
-      throw new Error(result.stderr.trim() || result.stdout.trim() || 'Unable to open browser')
     }
   }
 
