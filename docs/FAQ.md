@@ -177,7 +177,8 @@ evoker.qzz.io publishes a JSON index whose entries link directly to a Keybox
 file and carry green/red grading counts; hq1026.top publishes the TenS26
 channel list with brand, expiry, security level and direct links behind a
 public read token; keybox.kowx712.cc only lists its entries (its file endpoint
-needs a browser challenge, so those rows are shown without an install button).
+needs a browser challenge, so those rows open the site in a browser or copy its
+link instead of installing directly).
 You can install a downloadable channel manually, or enable automatic updates in
 the same panel. Automatic updates are opt-in. The background checker runs at
 most every six hours and only tries an update when the active Keybox is invalid

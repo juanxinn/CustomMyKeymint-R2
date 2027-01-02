@@ -77,7 +77,11 @@
     <string name="keybox_feed_expires_in">%s - 剩 %s 天</string>
     <string name="keybox_feed_incomplete">憑證鏈不完整</string>
     <string name="keybox_feed_install">安裝</string>
-    <string name="keybox_feed_not_downloadable">該來源不提供直鏈，請在瀏覽器開啟站點取得</string>
+    <string name="keybox_feed_not_downloadable">方案3 不提供直鏈，請在瀏覽器開啟站點下載，再透過「更換Keybox」匯入 XML；也可複製連結到瀏覽器。</string>
+    <string name="keybox_feed_open_browser">開啟瀏覽器</string>
+    <string name="keybox_feed_copy_link">複製連結</string>
+    <string name="keybox_feed_link_copied">已複製站點連結，可貼上到瀏覽器</string>
+    <string name="keybox_feed_copy_failed">無法自動複製，請長按連結手動複製</string>
     <string name="keybox_feed_search">搜尋名稱、品牌、SHA-256、狀態或方案</string>
     <string name="keybox_feed_all">全部</string>
     <string name="keybox_feed_filter_status">狀態</string>

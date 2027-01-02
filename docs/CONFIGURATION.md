@@ -167,8 +167,10 @@ The **Fetch Keybox** panel lists channels from three third-party catalogues:
 evoker.qzz.io links each entry to a downloadable file and carries green/red
 grading counts; hq1026.top lists the TenS26 channels with brand, expiry,
 security level and token-authenticated links; keybox.kowx712.cc only lists
-entries whose download endpoint needs a browser. Entries from every catalogue
-share the same status, type, security, source and brand filters. It keeps manual
+entries whose download endpoint needs a browser; those rows offer an
+Open browser action and a copyable site link instead of an install button.
+Entries from every catalogue share the same status, type, security, source and
+brand filters. It keeps manual
 channel selection and can enable background automatic updates. When enabled,
 OMK checks no more often than every six hours and only updates an invalid Keybox
 or one whose earliest certificate expires within 30 days. It uses a fresh

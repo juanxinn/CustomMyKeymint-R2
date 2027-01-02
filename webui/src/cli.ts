@@ -1,4 +1,5 @@
 import { exec, spawn } from 'kernelsu-alt'
+import { getCurrentAndroidUserId } from './app_list/app_list'
 import { isValidPackageName, normalizeScoopTargets, parseScoopTarget } from './package_name'
 import {
   ANDROID_SECURITY_BULLETIN_MIRROR_URL,
@@ -882,6 +883,32 @@ export class Cli {
     const result = await exec(`/system/bin/am force-stop --user ${userId} ${shellQuote(packageName)}`)
     if (result.errno !== 0 || result.stderr.trim()) {
       throw new Error(result.stderr.trim() || result.stdout.trim() || 'Unable to stop application')
+    }
+  }
+
+  /**
+   * Open an allowlisted HTTPS catalogue page in the current Android user's
+   * browser. Plan 3 (keybox.kowx712.cc) guards its file endpoint behind a
+   * browser challenge, so OMK can only hand the site URL to the user.
+   */
+  async openBrowser(url: string): Promise<void> {
+    let parsed: URL
+    try {
+      parsed = new URL(url)
+    } catch {
+      throw new Error('Invalid browser URL')
+    }
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'keybox.kowx712.cc'
+        || parsed.username || parsed.password || parsed.port || parsed.search || parsed.hash
+        || (parsed.pathname !== '/' && parsed.pathname !== '')) {
+      throw new Error('Browser URL is not allowed')
+    }
+    const userId = await getCurrentAndroidUserId()
+    const result = await exec(
+      `/system/bin/am start --user ${userId} -a android.intent.action.VIEW -d ${shellQuote(parsed.toString())}`,
+    )
+    if (result.errno !== 0 || /error:|exception/i.test(`${result.stdout}\n${result.stderr}`)) {
+      throw new Error(result.stderr.trim() || result.stdout.trim() || 'Unable to open browser')
     }
   }
 

@@ -77,7 +77,11 @@
     <string name="keybox_feed_expires_in">%s - %s day(s) left</string>
     <string name="keybox_feed_incomplete">Incomplete certificate chain</string>
     <string name="keybox_feed_install">Install</string>
-    <string name="keybox_feed_not_downloadable">No direct link from this source; open its site in a browser</string>
+    <string name="keybox_feed_not_downloadable">Plan 3 has no direct link: open its site in a browser to download, then import the XML via Replace Keybox. You can also copy the link into a browser.</string>
+    <string name="keybox_feed_open_browser">Open browser</string>
+    <string name="keybox_feed_copy_link">Copy link</string>
+    <string name="keybox_feed_link_copied">Site link copied; paste it into a browser</string>
+    <string name="keybox_feed_copy_failed">Could not copy automatically; long-press the link to copy it</string>
     <string name="keybox_feed_search">Search name, brand, SHA-256, status or plan</string>
     <string name="keybox_feed_all">All</string>
     <string name="keybox_feed_filter_status">Status</string>
